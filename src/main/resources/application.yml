@@ -44,10 +44,16 @@ spring:
     banner-mode: console
     lazy-initialization: false
   cache:
+    type: redis
     cache-names:
       - urls
       - analytics
-      - idempotency
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      connect-timeout: ${REDIS_CONNECT_TIMEOUT:2s}
+      timeout: ${REDIS_TIMEOUT:2s}
 
 app:
   api-docs:
@@ -58,7 +64,7 @@ app:
     contact-email: ${API_DOCS_CONTACT_EMAIL:engineering@example.com}
   cache:
     analytics-ttl-seconds: ${CACHE_ANALYTICS_TTL_SECONDS:30}
-    max-entries: ${CACHE_MAX_ENTRIES:10000}
+    url-lookup-ttl-seconds: ${CACHE_URL_LOOKUP_TTL_SECONDS:60}
   rate-limit:
     enabled: ${RATE_LIMIT_ENABLED:true}
     requests-per-window: ${RATE_LIMIT_REQUESTS_PER_WINDOW:120}
@@ -67,13 +73,17 @@ app:
   idempotency:
     enabled: ${IDEMPOTENCY_ENABLED:true}
     ttl-seconds: ${IDEMPOTENCY_TTL_SECONDS:900}
-    max-entries: ${IDEMPOTENCY_MAX_ENTRIES:50000}
+    lock-seconds: ${IDEMPOTENCY_LOCK_SECONDS:30}
+    wait-timeout-millis: ${IDEMPOTENCY_WAIT_TIMEOUT_MILLIS:5000}
+  security:
+    admin-username: ${ADMIN_USERNAME:admin}
+    admin-password: ${ADMIN_PASSWORD:changeit}
 
 management:
   endpoints:
     web:
       exposure:
-        include: ${MANAGEMENT_ENDPOINTS_EXPOSURE:health,info,metrics,prometheus}
+        include: ${MANAGEMENT_ENDPOINTS_EXPOSURE:health,info}
   endpoint:
     health:
       probes:

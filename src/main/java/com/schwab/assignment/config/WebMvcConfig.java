@@ -1,6 +1,7 @@
 package com.schwab.assignment.config;
 
 import com.schwab.assignment.web.RateLimitingInterceptor;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
@@ -9,6 +10,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  * Web MVC configuration for cross-cutting request interceptors.
  */
 @Configuration
+@EnableConfigurationProperties(AppRateLimitProperties.class)
 public class WebMvcConfig implements WebMvcConfigurer {
 
     private final RateLimitingInterceptor rateLimitingInterceptor;

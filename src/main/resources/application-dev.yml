@@ -14,7 +14,12 @@ spring:
     locations: classpath:db/migration
 
   cache:
-    type: caffeine
+    type: redis
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
 
 logging:
   level:

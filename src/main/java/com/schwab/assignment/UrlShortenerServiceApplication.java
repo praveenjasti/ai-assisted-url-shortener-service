@@ -19,5 +19,7 @@ public class UrlShortenerServiceApplication {
 
     public static void main(String[] args) {
         SpringApplication.run(UrlShortenerServiceApplication.class, args);
+        System.out.println("user.timezone = " + System.getProperty("user.timezone"));
+        System.out.println("ZoneId = " + java.time.ZoneId.systemDefault());
     }
 }

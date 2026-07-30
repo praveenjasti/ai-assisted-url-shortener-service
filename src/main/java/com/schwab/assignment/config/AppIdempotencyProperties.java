@@ -9,6 +9,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public record AppIdempotencyProperties(
         boolean enabled,
         long ttlSeconds,
-        long maxEntries
+        long lockSeconds,
+        long waitTimeoutMillis
 ) {
 }

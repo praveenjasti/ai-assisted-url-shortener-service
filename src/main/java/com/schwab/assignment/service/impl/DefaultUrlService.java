@@ -9,18 +9,22 @@ import com.schwab.assignment.exception.GoneException;
 import com.schwab.assignment.exception.NotFoundException;
 import com.schwab.assignment.repository.UrlMappingRepository;
 import com.schwab.assignment.service.UrlCodeGenerator;
+import com.schwab.assignment.service.UrlLookupService;
 import com.schwab.assignment.service.UrlService;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -43,6 +47,7 @@ public class DefaultUrlService implements UrlService {
     private static final int MAX_PERSIST_RETRIES = 3;
 
     private final UrlMappingRepository repository;
+    private final UrlLookupService urlLookupService;
     private final UrlCodeGenerator codeGenerator;
     private final Clock clock;
     private final MeterRegistry meterRegistry;
@@ -54,11 +59,13 @@ public class DefaultUrlService implements UrlService {
 
     public DefaultUrlService(
             UrlMappingRepository repository,
+            UrlLookupService urlLookupService,
             MeterRegistry meterRegistry,
             Clock clock,
             UrlCodeGenerator codeGenerator) {
 
         this.repository = Objects.requireNonNull(repository, "repository");
+        this.urlLookupService = Objects.requireNonNull(urlLookupService, "urlLookupService");
         this.meterRegistry = Objects.requireNonNull(meterRegistry, "meterRegistry");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.codeGenerator = Objects.requireNonNull(codeGenerator, "codeGenerator");
@@ -107,20 +114,24 @@ public class DefaultUrlService implements UrlService {
         Timer.Sample sample = Timer.start(meterRegistry);
 
         try {
-            UrlMapping mapping = getActiveMapping(requireShortCode(shortCode)); // throws 404 if inactive/not found
+            String normalizedShortCode = requireShortCode(shortCode);
+            UrlLookupService.UrlLookup lookup = urlLookupService.findActiveLookup(normalizedShortCode);
 
             Instant now = Instant.now(clock);
 
-            if (!mapping.isAccessible(now)) {
+            if (lookup.expiryAt() != null && now.isAfter(lookup.expiryAt())) {
                 expiredCounter.increment();
                 throw new GoneException("Short URL has expired.");
             }
 
-            mapping.recordHit(now);
+            int updatedRows = repository.incrementRedirectStats(normalizedShortCode, now);
+            if (updatedRows == 0) {
+                throw new NotFoundException("Short URL not found.");
+            }
 
             resolveCounter.increment();
 
-            return mapping.getOriginalUrl();
+            return lookup.originalUrl();
 
         } finally {
             sample.stop(meterRegistry.timer("url_shortener.resolve.duration"));
@@ -128,7 +139,7 @@ public class DefaultUrlService implements UrlService {
     }
 
     @Override
-    @Cacheable(cacheNames = "analytics", key = "#shortCode == null ? null : #shortCode.strip()")
+//    @Cacheable(cacheNames = "analytics", key = "#shortCode == null ? null : #shortCode.strip()")
     public UrlAnalyticsResponse getAnalytics(String shortCode) {
 
         UrlMapping mapping = getActiveMapping(requireShortCode(shortCode));
@@ -144,7 +155,10 @@ public class DefaultUrlService implements UrlService {
 
     @Override
     @Transactional
-    @CacheEvict(cacheNames = "analytics", key = "#shortCode == null ? null : #shortCode.strip()")
+    @Caching(evict = {
+            @CacheEvict(cacheNames = "analytics", key = "#shortCode == null ? null : #shortCode.strip()"),
+            @CacheEvict(cacheNames = "urls", key = "#shortCode == null ? null : #shortCode.strip()")
+    })
     public void delete(String shortCode) {
 
         UrlMapping mapping = getActiveMapping(requireShortCode(shortCode));
@@ -169,6 +183,9 @@ public class DefaultUrlService implements UrlService {
                                 expiryAt));
 
             } catch (DataIntegrityViolationException ex) {
+                if (!isShortCodeCollision(ex)) {
+                    throw ex;
+                }
 
                 log.warn("Short code collision detected. Retry {}", retry);
             }
@@ -225,6 +242,20 @@ public class DefaultUrlService implements UrlService {
         }
 
         return originalUrl.strip();
+    }
+
+    private boolean isShortCodeCollision(DataIntegrityViolationException exception) {
+        Throwable mostSpecificCause = NestedExceptionUtils.getMostSpecificCause(exception);
+        if (mostSpecificCause instanceof SQLException sqlException) {
+            if (!"23505".equals(sqlException.getSQLState())) {
+                return false;
+            }
+            String message = sqlException.getMessage();
+            return message != null
+                    && (message.contains("uk_url_mappings_short_code")
+                    || message.contains("short_code"));
+        }
+        return false;
     }
 
     private String requireShortCode(String shortCode) {

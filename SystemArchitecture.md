@@ -2,7 +2,7 @@
 
 ## 1. High-Level Architecture
 
-This service uses a layered Spring Boot architecture with PostgreSQL persistence and operational controls (validation, exception mapping, caching, rate limiting, idempotency, metrics, and health probes).
+This service uses a layered Spring Boot architecture with PostgreSQL persistence and Redis-backed operational controls (validation, exception mapping, caching, distributed rate limiting, distributed idempotency, metrics, and health probes).
 
 ```mermaid
 flowchart LR
@@ -12,7 +12,9 @@ flowchart LR
     CTRL --> SVC[Service Layer]
     SVC --> REPO[Spring Data JPA Repository]
     REPO --> DB[(PostgreSQL)]
-    APP --> CACHE[(Caffeine Cache)]
+    APP --> REDIS[(Redis)]
+    APP --> CACHE[Spring Cache]
+    CACHE --> REDIS
     APP --> METRICS[Actuator + Micrometer]
 ```
 
@@ -26,17 +28,20 @@ sequenceDiagram
     participant Controller
     participant Idempotency
     participant Service
+    participant Redis
     participant Repo
     participant DB
 
     Client->>Controller: POST create request
     Controller->>Idempotency: execute(key, payload)
-    Idempotency->>Service: create(payload) [first request]
+    Idempotency->>Redis: acquire key lock / read cached response
+    Idempotency->>Service: create(payload) [first request only]
     Service->>Repo: save(mapping)
     Repo->>DB: INSERT
     DB-->>Repo: persisted row
     Repo-->>Service: UrlMapping
     Service-->>Idempotency: CreateShortUrlResponse
+    Idempotency->>Redis: store response + TTL
     Idempotency-->>Controller: cached/new response
     Controller-->>Client: 201 Created (+ Location header)
 ```
@@ -44,15 +49,15 @@ sequenceDiagram
 ### Redirect (`GET /{shortCode}`)
 
 1. Controller calls resolve service.
-2. Service validates short code, loads active mapping, enforces expiry.
-3. Service increments click count and last-access timestamp in transaction.
+2. Service resolves active mapping via Redis-backed lookup cache and enforces expiry.
+3. Service updates click count/last-access using atomic database update.
 4. Controller returns HTTP 302 with `Location` header.
 
 ### Analytics (`GET /api/v1/urls/{shortCode}/analytics`)
 
 1. Controller requests analytics.
 2. Service resolves active mapping.
-3. Analytics response is served (with cache optimization for repeated reads).
+3. Analytics response is served with Redis-backed cache optimization.
 
 ## 3. Component Responsibilities
 
@@ -66,7 +71,7 @@ sequenceDiagram
 | `GlobalExceptionHandler` | Uniform error payloads |
 | `CorrelationIdFilter` | Correlation ID propagation via MDC |
 | `SecurityHeadersFilter` | HTTP security headers |
-| `RateLimitingInterceptor` | Per-client request limiting |
+| `RateLimitingInterceptor` | Redis-backed per-client request limiting |
 
 ## 4. Package Structure
 
@@ -96,7 +101,7 @@ Primary table: `url_mappings`
 | `last_accessed_at` | Last redirect time |
 | `click_count` | Analytics counter |
 | `active` | Soft-delete flag |
-| `version` | Optimistic locking |
+| `version` | Optimistic locking (retained for domain writes) |
 
 Flyway migration baseline: `V1__Create_url_mappings.sql`.
 
@@ -105,8 +110,10 @@ Flyway migration baseline: `V1__Create_url_mappings.sql`.
 ```mermaid
 flowchart LR
     D[Docker Compose] --> PG[(PostgreSQL Container)]
+    D --> RD[(Redis Container)]
     D --> APP[Spring Boot Container]
     APP --> PG
+    APP --> RD
 ```
 
 - `Dockerfile` uses multi-stage build (Maven build image + JRE runtime image).
@@ -143,9 +150,10 @@ flowchart LR
 
 1. **Layered architecture over over-abstraction**: faster onboarding and interview explainability.
 2. **Soft delete**: preserves analytics/history but requires active-flag checks.
-3. **In-memory cache + idempotency/rate limiting**: simple and fast for single-instance; distributed alternatives are needed for multi-instance global consistency.
+3. **Redis for cache/idempotency/rate limiting**: adds operational dependency but gives consistent multi-instance behavior.
 4. **PostgreSQL + Flyway + JPA validate mode**: strong schema control and safer production evolution.
-5. **Security starter with explicit filter chain**: deterministic security behavior vs accidental framework defaults.
+5. **Security filter chain with public/admin split**: public create/redirect, authenticated mutation/operations.
+6. **Atomic redirect analytics updates**: redirect reliability is isolated from optimistic lock contention.
 
 ## 10. Current Production Readiness Summary
 
@@ -159,7 +167,6 @@ Strong areas:
 
 Known deliberate scope boundaries:
 
-- No application-level authentication/authorization yet
+- Basic auth is used for admin surfaces; federated identity/JWT can be added when needed
 - ALB module currently models HTTP listener only (HTTPS can be added with ACM)
 - Single NAT gateway (cost-optimized baseline over max-availability topology)
-

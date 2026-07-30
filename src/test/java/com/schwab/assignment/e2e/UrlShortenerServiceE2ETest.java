@@ -2,9 +2,11 @@ package com.schwab.assignment.e2e;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.schwab.assignment.PostgresContainerSupport;
+import com.schwab.assignment.exception.ApiErrorResponse;
 import com.schwab.assignment.dto.response.CreateShortUrlResponse;
 import com.schwab.assignment.dto.response.UrlAnalyticsResponse;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -18,9 +20,11 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.Base64;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * End-to-end test covering the primary user flow against a running application instance.
@@ -29,9 +33,12 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
         "app.idempotency.enabled=true",
         "app.rate-limit.enabled=true",
         "app.rate-limit.requests-per-window=10",
-        "app.rate-limit.window-seconds=60"
+        "app.rate-limit.window-seconds=60",
+        "app.security.admin-username=admin",
+        "app.security.admin-password=changeit"
 })
 @ActiveProfiles("test")
+@Tag("integration")
 class UrlShortenerServiceE2ETest extends PostgresContainerSupport {
 
     @LocalServerPort
@@ -57,7 +64,7 @@ class UrlShortenerServiceE2ETest extends PostgresContainerSupport {
 
         assertNotNull(created.id());
         assertNotNull(created.shortCode());
-        assertEquals("/" + created.shortCode(), created.shortUrl());
+        assertTrue(created.shortUrl().endsWith("/" + created.shortCode()));
 
         HttpResponse<String> redirectResponse = send(HttpRequest.newBuilder()
                 .uri(URI.create(baseUrl + "/" + created.shortCode()))
@@ -68,6 +75,7 @@ class UrlShortenerServiceE2ETest extends PostgresContainerSupport {
 
         UrlAnalyticsResponse analytics = readBody(send(HttpRequest.newBuilder()
                 .uri(URI.create(baseUrl + "/api/v1/urls/" + created.shortCode() + "/analytics"))
+                .header(HttpHeaders.AUTHORIZATION, adminAuthorization())
                 .GET()
                 .build()), UrlAnalyticsResponse.class);
         assertEquals("https://www.schwab.com", analytics.originalUrl());
@@ -76,12 +84,14 @@ class UrlShortenerServiceE2ETest extends PostgresContainerSupport {
 
         HttpResponse<String> deleteResponse = send(HttpRequest.newBuilder()
                 .uri(URI.create(baseUrl + "/api/v1/urls/" + created.shortCode()))
+                .header(HttpHeaders.AUTHORIZATION, adminAuthorization())
                 .DELETE()
                 .build());
         assertEquals(HttpStatus.NO_CONTENT.value(), deleteResponse.statusCode());
 
         HttpResponse<String> deletedAnalyticsResponse = send(HttpRequest.newBuilder()
                 .uri(URI.create(baseUrl + "/api/v1/urls/" + created.shortCode() + "/analytics"))
+                .header(HttpHeaders.AUTHORIZATION, adminAuthorization())
                 .GET()
                 .build());
         assertEquals(HttpStatus.NOT_FOUND.value(), deletedAnalyticsResponse.statusCode());
@@ -125,6 +135,48 @@ class UrlShortenerServiceE2ETest extends PostgresContainerSupport {
         assertEquals(HttpStatus.TOO_MANY_REQUESTS.value(), finalResponse.statusCode());
     }
 
+    @Test
+    void shouldReturnValidationErrorPayloadForInvalidCreateRequest() throws Exception {
+        HttpResponse<String> response = createShortUrlRaw("   ", -1, null);
+
+        assertEquals(HttpStatus.BAD_REQUEST.value(), response.statusCode());
+        ApiErrorResponse error = readBody(response, ApiErrorResponse.class);
+        assertEquals(400, error.status());
+        assertEquals("Validation failed", error.message());
+        assertTrue(error.details().contains("originalUrl: originalUrl is required"));
+        assertTrue(error.details().contains("expiryDays: expiryDays must be >= 0"));
+    }
+
+    @Test
+    void shouldReturnMalformedBodyErrorPayload() throws Exception {
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(baseUrl + "/api/v1/urls"))
+                .header(HttpHeaders.CONTENT_TYPE, "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"originalUrl\":"))
+                .build();
+
+        HttpResponse<String> response = send(request);
+
+        assertEquals(HttpStatus.BAD_REQUEST.value(), response.statusCode());
+        ApiErrorResponse error = readBody(response, ApiErrorResponse.class);
+        assertEquals(400, error.status());
+        assertEquals("Request body is malformed", error.message());
+    }
+
+    @Test
+    void shouldReturnNotFoundErrorPayloadForMissingAnalytics() throws Exception {
+        HttpResponse<String> response = send(HttpRequest.newBuilder()
+                .uri(URI.create(baseUrl + "/api/v1/urls/doesNotExist/analytics"))
+                .header(HttpHeaders.AUTHORIZATION, adminAuthorization())
+                .GET()
+                .build());
+
+        assertEquals(HttpStatus.NOT_FOUND.value(), response.statusCode());
+        ApiErrorResponse error = readBody(response, ApiErrorResponse.class);
+        assertEquals(404, error.status());
+        assertEquals("Short URL not found.", error.message());
+    }
+
     private CreateShortUrlResponse createShortUrl(String originalUrl, Integer expiryDays) throws Exception {
         HttpResponse<String> response = createShortUrlRaw(originalUrl, expiryDays, null);
         assertEquals(HttpStatus.CREATED.value(), response.statusCode());
@@ -144,6 +196,11 @@ class UrlShortenerServiceE2ETest extends PostgresContainerSupport {
 
     private HttpResponse<String> send(HttpRequest request) throws IOException, InterruptedException {
         return httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private String adminAuthorization() {
+        String credentials = "admin:changeit";
+        return "Basic " + Base64.getEncoder().encodeToString(credentials.getBytes());
     }
 
     private <T> T readBody(HttpResponse<String> response, Class<T> targetType) throws IOException {

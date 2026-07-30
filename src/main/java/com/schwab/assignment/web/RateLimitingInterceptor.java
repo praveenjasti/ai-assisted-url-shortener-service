@@ -1,21 +1,18 @@
 package com.schwab.assignment.web;
 
-import com.github.benmanes.caffeine.cache.Cache;
-import com.github.benmanes.caffeine.cache.Caffeine;
+import com.schwab.assignment.config.AppRateLimitProperties;
 import com.schwab.assignment.exception.TooManyRequestsException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 
 import java.time.Clock;
-import java.time.Duration;
-import java.time.Instant;
 import java.util.Set;
 
 /**
- * Simple per-client fixed-window rate limiter to protect API endpoints.
+ * Redis-backed fixed-window rate limiter to protect API endpoints across instances.
  */
 @Component
 public class RateLimitingInterceptor implements HandlerInterceptor {
@@ -26,29 +23,17 @@ public class RateLimitingInterceptor implements HandlerInterceptor {
             "/v3/api-docs"
     );
 
-    private final boolean enabled;
-    private final int requestsPerWindow;
-    private final long windowSeconds;
-    private final boolean trustForwardedFor;
+    private final AppRateLimitProperties properties;
+    private final StringRedisTemplate redisTemplate;
     private final Clock clock;
-    private final Cache<String, WindowCounter> counters;
 
     public RateLimitingInterceptor(
-            @Value("${app.rate-limit.enabled:true}") boolean enabled,
-            @Value("${app.rate-limit.requests-per-window:120}") int requestsPerWindow,
-            @Value("${app.rate-limit.window-seconds:60}") long windowSeconds,
-            @Value("${app.rate-limit.trust-forwarded-for:false}") boolean trustForwardedFor
+            AppRateLimitProperties properties,
+            StringRedisTemplate redisTemplate
     ) {
-        this.enabled = enabled;
-        this.requestsPerWindow = requestsPerWindow;
-        this.windowSeconds = windowSeconds;
-        this.trustForwardedFor = trustForwardedFor;
+        this.properties = properties;
+        this.redisTemplate = redisTemplate;
         this.clock = Clock.systemUTC();
-
-        this.counters = Caffeine.newBuilder()
-                .expireAfterWrite(Duration.ofSeconds(Math.max(windowSeconds * 2, 60)))
-                .maximumSize(100_000)
-                .build();
     }
 
     @Override
@@ -56,17 +41,21 @@ public class RateLimitingInterceptor implements HandlerInterceptor {
                              HttpServletResponse response,
                              Object handler) {
 
-        if (!enabled || isExcluded(request.getRequestURI())) {
+        if (!properties.enabled() || isExcluded(request.getRequestURI())) {
             return true;
         }
 
         String clientKey = resolveClientKey(request);
+        long windowSeconds = Math.max(properties.windowSeconds(), 1);
+        long currentWindow = clock.instant().getEpochSecond() / windowSeconds;
+        String redisKey = "rate-limit:" + clientKey + ":" + currentWindow;
 
-        WindowCounter counter =
-                counters.get(clientKey,
-                        ignored -> WindowCounter.create(windowSeconds, clock));
+        Long requestCount = redisTemplate.opsForValue().increment(redisKey);
+        if (requestCount != null && requestCount == 1L) {
+            redisTemplate.expire(redisKey, java.time.Duration.ofSeconds(windowSeconds + 1));
+        }
 
-        if (counter.incrementAndCheckExceeded(requestsPerWindow, windowSeconds, clock)) {
+        if (requestCount != null && requestCount > properties.requestsPerWindow()) {
             throw new TooManyRequestsException("Rate limit exceeded. Please retry later.");
         }
 
@@ -79,7 +68,7 @@ public class RateLimitingInterceptor implements HandlerInterceptor {
 
     private String resolveClientKey(HttpServletRequest request) {
 
-        if (!trustForwardedFor) {
+        if (!properties.trustForwardedFor()) {
             return request.getRemoteAddr();
         }
 
@@ -93,36 +82,5 @@ public class RateLimitingInterceptor implements HandlerInterceptor {
         }
 
         return request.getRemoteAddr();
-    }
-
-    private static final class WindowCounter {
-
-        private Instant windowStart;
-        private int requestCount;
-
-        private WindowCounter(Instant windowStart) {
-            this.windowStart = windowStart;
-        }
-
-        private static WindowCounter create(long windowSeconds, Clock clock) {
-            return new WindowCounter(Instant.now(clock).minusSeconds(windowSeconds));
-        }
-
-        private synchronized boolean incrementAndCheckExceeded(
-                int maxRequests,
-                long windowSeconds,
-                Clock clock) {
-
-            Instant now = Instant.now(clock);
-
-            if (now.isAfter(windowStart.plusSeconds(windowSeconds))) {
-                windowStart = now;
-                requestCount = 0;
-            }
-
-            requestCount++;
-
-            return requestCount > maxRequests;
-        }
     }
 }

@@ -82,10 +82,18 @@ public class UrlController {
                 .path("/{shortCode}")
                 .buildAndExpand(response.shortCode())
                 .toUri();
+        String absoluteShortUrl = location.toString();
+
+        CreateShortUrlResponse httpResponse = new CreateShortUrlResponse(
+                response.id(),
+                response.shortCode(),
+                absoluteShortUrl,
+                response.createdAt(),
+                response.expiryAt());
 
         log.info("Created short URL {}", response.shortCode());
 
-        return ResponseEntity.created(location).body(response);
+        return ResponseEntity.created(location).body(httpResponse);
     }
 
     @GetMapping("/{shortCode}/analytics")
@@ -98,6 +106,8 @@ public class UrlController {
                     description = "Analytics returned",
                     content = @Content(schema = @Schema(implementation = UrlAnalyticsResponse.class))),
             @ApiResponse(responseCode = "400", description = "Invalid short code",
+                    content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+            @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "Short URL not found",
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
@@ -116,6 +126,10 @@ public class UrlController {
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "Short URL deleted"),
             @ApiResponse(responseCode = "400", description = "Invalid short code",
+                    content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+            @ApiResponse(responseCode = "401", description = "Authentication required",
+                    content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+            @ApiResponse(responseCode = "403", description = "Forbidden",
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "Short URL not found",
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))

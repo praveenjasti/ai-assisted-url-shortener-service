@@ -8,6 +8,6 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "app.cache")
 public record AppCachingProperties(
         long analyticsTtlSeconds,
-        long maxEntries
+        long urlLookupTtlSeconds
 ) {
 }
