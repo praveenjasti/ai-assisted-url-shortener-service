@@ -1,0 +1,13 @@
+spring:
+
+  datasource:
+    url: jdbc:postgresql://postgres:5432/urlshortener
+    username: postgres
+    password: postgres
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+
+  flyway:
+    enabled: true

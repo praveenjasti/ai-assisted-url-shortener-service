@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+
+    <springProperty name="appName"
+                    source="spring.application.name"
+                    defaultValue="url-shortener"/>
+
+    <property name="LOG_PATTERN"
+              value="%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level ${appName} [%thread] [corr:%X{correlationId:-na}] %logger{36} - %msg%n%ex"/>
+
+    <appender name="CONSOLE"
+              class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>${LOG_PATTERN}</pattern>
+        </encoder>
+    </appender>
+
+    <logger name="org.springframework"
+            level="${SPRING_LOG_LEVEL:-INFO}"/>
+
+    <logger name="org.flywaydb"
+            level="INFO"/>
+
+    <logger name="org.hibernate.SQL"
+            level="WARN"/>
+
+    <logger name="com.schwab.assignment"
+            level="${APP_LOG_LEVEL:-INFO}"/>
+
+    <root level="${ROOT_LOG_LEVEL:-INFO}">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+
+</configuration>

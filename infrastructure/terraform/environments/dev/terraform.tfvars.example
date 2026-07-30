@@ -1,0 +1,11 @@
+aws_region       = "us-east-1"
+application_name = "url-shortener"
+image_tag        = "latest"
+
+container_environment = {
+  JAVA_TOOL_OPTIONS = "-XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0"
+}
+
+container_secret_arns = {
+  APP_API_KEY = "arn:aws:secretsmanager:us-east-1:111122223333:secret:dev/app-api-key"
+}

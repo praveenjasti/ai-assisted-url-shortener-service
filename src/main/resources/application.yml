@@ -1,0 +1,113 @@
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+  compression:
+    enabled: true
+    mime-types:
+      - application/json
+      - application/xml
+      - text/html
+      - text/plain
+    min-response-size: 1024
+  servlet:
+    encoding:
+      charset: UTF-8
+      enabled: true
+      force: true
+  tomcat:
+    threads:
+      max: 200
+      min-spare: 10
+
+spring:
+  application:
+    name: ai-assisted-url-shortener-service
+  profiles:
+    default: local
+  lifecycle:
+    timeout-per-shutdown-phase: ${SHUTDOWN_TIMEOUT:20s}
+  jpa:
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: false
+        jdbc:
+          time_zone: UTC
+  sql:
+    init:
+      mode: never
+  jackson:
+    default-property-inclusion: non_null
+    serialization:
+      write-dates-as-timestamps: false
+  main:
+    banner-mode: console
+    lazy-initialization: false
+  cache:
+    cache-names:
+      - urls
+      - analytics
+      - idempotency
+
+app:
+  api-docs:
+    title: ${API_DOCS_TITLE:AI-Assisted URL Shortener API}
+    version: ${API_DOCS_VERSION:1.0.0}
+    description: ${API_DOCS_DESCRIPTION:Production-ready URL shortener service for creating, redirecting, and analyzing short URLs.}
+    contact-name: ${API_DOCS_CONTACT_NAME:Charles Schwab Assessment Candidate}
+    contact-email: ${API_DOCS_CONTACT_EMAIL:engineering@example.com}
+  cache:
+    analytics-ttl-seconds: ${CACHE_ANALYTICS_TTL_SECONDS:30}
+    max-entries: ${CACHE_MAX_ENTRIES:10000}
+  rate-limit:
+    enabled: ${RATE_LIMIT_ENABLED:true}
+    requests-per-window: ${RATE_LIMIT_REQUESTS_PER_WINDOW:120}
+    window-seconds: ${RATE_LIMIT_WINDOW_SECONDS:60}
+    trust-forwarded-for: ${RATE_LIMIT_TRUST_FORWARDED_FOR:false}
+  idempotency:
+    enabled: ${IDEMPOTENCY_ENABLED:true}
+    ttl-seconds: ${IDEMPOTENCY_TTL_SECONDS:900}
+    max-entries: ${IDEMPOTENCY_MAX_ENTRIES:50000}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: ${MANAGEMENT_ENDPOINTS_EXPOSURE:health,info,metrics,prometheus}
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: ${MANAGEMENT_HEALTH_SHOW_DETAILS:never}
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+  info:
+    env:
+      enabled: true
+
+logging:
+  level:
+    root: ${ROOT_LOG_LEVEL:INFO}
+    com.schwab.assignment: ${APP_LOG_LEVEL:INFO}
+  pattern:
+    level: "%5p [corr:%X{correlationId:-na}]"
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method
+
+info:
+  app:
+    name: ${spring.application.name}
+    description: AI Assisted URL Shortener Service
+    version: @project.version@

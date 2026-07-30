@@ -1,0 +1,10 @@
+target/
+.idea/
+*.iml
+*.log
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+*.tfvars
+!*.tfvars.example
