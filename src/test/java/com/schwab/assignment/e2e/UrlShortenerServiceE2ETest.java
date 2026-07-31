@@ -21,6 +21,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.Base64;
+import java.util.concurrent.ThreadLocalRandom;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -34,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         "app.rate-limit.enabled=true",
         "app.rate-limit.requests-per-window=10",
         "app.rate-limit.window-seconds=60",
+        "app.rate-limit.trust-forwarded-for=true",
         "app.cache.clear-on-startup=false",
         "app.security.admin-username=admin",
         "app.security.admin-password=changeit"
@@ -50,6 +52,7 @@ class UrlShortenerServiceE2ETest extends PostgresContainerSupport {
 
     private HttpClient httpClient;
     private String baseUrl;
+    private String clientIp;
 
     @BeforeEach
     void setUp() {
@@ -57,6 +60,7 @@ class UrlShortenerServiceE2ETest extends PostgresContainerSupport {
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
         baseUrl = "http://localhost:" + port;
+        clientIp = "198.51.100." + (ThreadLocalRandom.current().nextInt(200) + 1);
     }
 
     @Test
@@ -67,15 +71,13 @@ class UrlShortenerServiceE2ETest extends PostgresContainerSupport {
         assertNotNull(created.shortCode());
         assertTrue(created.shortUrl().endsWith("/" + created.shortCode()));
 
-        HttpResponse<String> redirectResponse = send(HttpRequest.newBuilder()
-                .uri(URI.create(baseUrl + "/" + created.shortCode()))
+        HttpResponse<String> redirectResponse = send(requestBuilder("/" + created.shortCode())
                 .GET()
                 .build());
         assertEquals(HttpStatus.FOUND.value(), redirectResponse.statusCode());
         assertEquals("https://www.schwab.com", redirectResponse.headers().firstValue(HttpHeaders.LOCATION).orElseThrow());
 
-        UrlAnalyticsResponse analytics = readBody(send(HttpRequest.newBuilder()
-                .uri(URI.create(baseUrl + "/api/v1/urls/" + created.shortCode() + "/analytics"))
+        UrlAnalyticsResponse analytics = readBody(send(requestBuilder("/api/v1/urls/" + created.shortCode() + "/analytics")
                 .header(HttpHeaders.AUTHORIZATION, adminAuthorization())
                 .GET()
                 .build()), UrlAnalyticsResponse.class);
@@ -83,15 +85,13 @@ class UrlShortenerServiceE2ETest extends PostgresContainerSupport {
         assertEquals(1L, analytics.clickCount());
         assertNotNull(analytics.createdAt());
 
-        HttpResponse<String> deleteResponse = send(HttpRequest.newBuilder()
-                .uri(URI.create(baseUrl + "/api/v1/urls/" + created.shortCode()))
+        HttpResponse<String> deleteResponse = send(requestBuilder("/api/v1/urls/" + created.shortCode())
                 .header(HttpHeaders.AUTHORIZATION, adminAuthorization())
                 .DELETE()
                 .build());
         assertEquals(HttpStatus.NO_CONTENT.value(), deleteResponse.statusCode());
 
-        HttpResponse<String> deletedAnalyticsResponse = send(HttpRequest.newBuilder()
-                .uri(URI.create(baseUrl + "/api/v1/urls/" + created.shortCode() + "/analytics"))
+        HttpResponse<String> deletedAnalyticsResponse = send(requestBuilder("/api/v1/urls/" + created.shortCode() + "/analytics")
                 .header(HttpHeaders.AUTHORIZATION, adminAuthorization())
                 .GET()
                 .build());
@@ -152,6 +152,7 @@ class UrlShortenerServiceE2ETest extends PostgresContainerSupport {
     void shouldReturnMalformedBodyErrorPayload() throws Exception {
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(baseUrl + "/api/v1/urls"))
+                .header("X-Forwarded-For", clientIp)
                 .header(HttpHeaders.CONTENT_TYPE, "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString("{\"originalUrl\":"))
                 .build();
@@ -166,8 +167,7 @@ class UrlShortenerServiceE2ETest extends PostgresContainerSupport {
 
     @Test
     void shouldReturnNotFoundErrorPayloadForMissingAnalytics() throws Exception {
-        HttpResponse<String> response = send(HttpRequest.newBuilder()
-                .uri(URI.create(baseUrl + "/api/v1/urls/doesNotExist/analytics"))
+        HttpResponse<String> response = send(requestBuilder("/api/v1/urls/doesNotExist/analytics")
                 .header(HttpHeaders.AUTHORIZATION, adminAuthorization())
                 .GET()
                 .build());
@@ -185,8 +185,7 @@ class UrlShortenerServiceE2ETest extends PostgresContainerSupport {
     }
 
     private HttpResponse<String> createShortUrlRaw(String originalUrl, Integer expiryDays, String idempotencyKey) throws Exception {
-        HttpRequest.Builder builder = HttpRequest.newBuilder()
-                .uri(URI.create(baseUrl + "/api/v1/urls"))
+        HttpRequest.Builder builder = requestBuilder("/api/v1/urls")
                 .header(HttpHeaders.CONTENT_TYPE, "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(new CreateRequest(originalUrl, expiryDays))));
         if (idempotencyKey != null) {
@@ -197,6 +196,12 @@ class UrlShortenerServiceE2ETest extends PostgresContainerSupport {
 
     private HttpResponse<String> send(HttpRequest request) throws IOException, InterruptedException {
         return httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpRequest.Builder requestBuilder(String path) {
+        return HttpRequest.newBuilder()
+                .uri(URI.create(baseUrl + path))
+                .header("X-Forwarded-For", clientIp);
     }
 
     private String adminAuthorization() {
