@@ -95,7 +95,7 @@ jobs:
 
       - name: Run Trivy image scan (PR)
         if: github.event_name == 'pull_request'
-        uses: aquasecurity/trivy-action@0.24.0
+        uses: aquasecurity/trivy-action@v0.24.0
         with:
           image-ref: local/url-shortener:pr
           format: sarif
@@ -107,7 +107,7 @@ jobs:
 
       - name: Run Trivy image scan (main/tags)
         if: github.event_name != 'pull_request'
-        uses: aquasecurity/trivy-action@0.24.0
+        uses: aquasecurity/trivy-action@v0.24.0
         with:
           image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build_push.outputs.digest }}
           format: sarif
