@@ -34,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         "app.rate-limit.enabled=true",
         "app.rate-limit.requests-per-window=10",
         "app.rate-limit.window-seconds=60",
+        "app.cache.clear-on-startup=false",
         "app.security.admin-username=admin",
         "app.security.admin-password=changeit"
 })

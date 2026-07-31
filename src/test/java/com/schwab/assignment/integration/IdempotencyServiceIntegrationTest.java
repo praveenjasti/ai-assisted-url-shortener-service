@@ -20,7 +20,9 @@ import java.util.function.Supplier;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.NONE,
+        properties = "app.cache.clear-on-startup=false")
 @ActiveProfiles("test")
 @Tag("integration")
 class IdempotencyServiceIntegrationTest extends PostgresContainerSupport {

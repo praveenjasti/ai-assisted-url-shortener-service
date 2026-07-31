@@ -19,7 +19,9 @@ import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.NONE,
+        properties = "app.cache.clear-on-startup=false")
 @ActiveProfiles("test")
 @Tag("integration")
 class UrlServiceCacheIntegrationTest extends PostgresContainerSupport {

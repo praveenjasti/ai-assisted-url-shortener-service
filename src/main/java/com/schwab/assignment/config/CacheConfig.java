@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.cache.RedisCacheConfiguration;
@@ -61,14 +62,9 @@ public class CacheConfig {
     }
 
     @Bean
-    public ApplicationRunner clearCachesOnStartup(
-            CacheManager cacheManager,
-            AppCachingProperties properties) {
+    @ConditionalOnProperty(prefix = "app.cache", name = "clear-on-startup", havingValue = "true")
+    public ApplicationRunner clearCachesOnStartup(CacheManager cacheManager) {
         return arguments -> {
-            if (!properties.clearOnStartup()) {
-                return;
-            }
-
             clearCache(cacheManager, "analytics");
             clearCache(cacheManager, "urls");
         };
