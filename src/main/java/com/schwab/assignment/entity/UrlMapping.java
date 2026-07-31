@@ -64,7 +64,6 @@ public class UrlMapping {
         this.expiryAt = expiryAt;
         this.clickCount = 0L;
         this.active = true;
-        System.out.println("ACTIVE VALUE = " + this.active);
     }
 
     public static UrlMapping create(

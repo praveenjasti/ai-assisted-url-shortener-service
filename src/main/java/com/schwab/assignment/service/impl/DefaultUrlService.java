@@ -139,7 +139,7 @@ public class DefaultUrlService implements UrlService {
     }
 
     @Override
-//    @Cacheable(cacheNames = "analytics", key = "#shortCode == null ? null : #shortCode.strip()")
+    @Cacheable(cacheNames = "analytics", key = "#shortCode == null ? null : #shortCode.strip()")
     public UrlAnalyticsResponse getAnalytics(String shortCode) {
 
         UrlMapping mapping = getActiveMapping(requireShortCode(shortCode));
@@ -161,7 +161,13 @@ public class DefaultUrlService implements UrlService {
     })
     public void delete(String shortCode) {
 
-        UrlMapping mapping = getActiveMapping(requireShortCode(shortCode));
+        String normalizedShortCode = requireShortCode(shortCode);
+        UrlMapping mapping = repository.findByShortCode(normalizedShortCode)
+                .orElseThrow(() -> new NotFoundException("Short URL not found."));
+
+        if (!mapping.isActive()) {
+            return;
+        }
 
         mapping.deactivate();
 

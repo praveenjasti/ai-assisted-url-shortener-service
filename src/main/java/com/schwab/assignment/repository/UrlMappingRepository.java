@@ -22,6 +22,11 @@ public interface UrlMappingRepository extends JpaRepository<UrlMapping, Long> {
     Optional<UrlMapping> findByShortCodeAndActiveTrue(String shortCode);
 
     /**
+     * Finds a URL mapping by short code regardless of active state.
+     */
+    Optional<UrlMapping> findByShortCode(String shortCode);
+
+    /**
      * Checks whether an active URL mapping already exists.
      */
     boolean existsByShortCode(String shortCode);

@@ -214,6 +214,7 @@ Core variables:
 | `IDEMPOTENCY_WAIT_TIMEOUT_MILLIS` | Idempotency in-flight wait timeout | `5000` |
 | `CACHE_ANALYTICS_TTL_SECONDS` | Analytics cache TTL | `30` |
 | `CACHE_URL_LOOKUP_TTL_SECONDS` | Redirect lookup cache TTL | `60` |
+| `CACHE_CLEAR_ON_STARTUP` | Clear Redis caches (`analytics`, `urls`) at app startup | `true` |
 
 See `src/main/resources/application*.yml` for the full matrix.
 

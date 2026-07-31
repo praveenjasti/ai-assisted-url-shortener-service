@@ -77,6 +77,7 @@ class UrlServiceCacheIntegrationTest extends PostgresContainerSupport {
 
         // Assert
         assertThrows(NotFoundException.class, () -> urlService.getAnalytics(created.shortCode()));
-        verify(repository, times(2)).findByShortCodeAndActiveTrue(created.shortCode());
+        verify(repository, times(1)).findByShortCode(created.shortCode());
+        verify(repository, times(1)).findByShortCodeAndActiveTrue(created.shortCode());
     }
 }

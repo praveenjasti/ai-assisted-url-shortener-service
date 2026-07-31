@@ -28,6 +28,10 @@ spring:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
 
+app:
+  cache:
+    clear-on-startup: false
+
 logging:
   level:
     root: INFO

@@ -39,7 +39,7 @@ jobs:
           cache: maven
 
       - name: Build and run all tests
-        run: mvn -B -ntp clean verify jacoco:report
+        run: mvn -B -ntp clean verify
 
       - name: Upload test and coverage artifacts
         if: always()

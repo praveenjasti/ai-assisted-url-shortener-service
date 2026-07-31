@@ -1,13 +1,19 @@
 package com.schwab.assignment.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.schwab.assignment.dto.response.UrlAnalyticsResponse;
+import com.schwab.assignment.service.UrlLookupService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.cache.RedisCacheConfiguration;
 import org.springframework.data.redis.cache.RedisCacheManager;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
-import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
+import org.springframework.data.redis.serializer.Jackson2JsonRedisSerializer;
 import org.springframework.data.redis.serializer.RedisSerializationContext;
 
 import java.time.Duration;
@@ -16,37 +22,69 @@ import java.util.Map;
 @Configuration
 public class CacheConfig {
 
+    private static final Logger log = LoggerFactory.getLogger(CacheConfig.class);
+
     @Bean
     public CacheManager cacheManager(
             RedisConnectionFactory connectionFactory,
-            AppCachingProperties properties) {
-
-        ObjectMapper mapper = new ObjectMapper();
-        mapper.findAndRegisterModules();
-
-        mapper.activateDefaultTyping(
-                mapper.getPolymorphicTypeValidator(),
-                ObjectMapper.DefaultTyping.NON_FINAL
-        );
-
-        GenericJackson2JsonRedisSerializer serializer =
-                new GenericJackson2JsonRedisSerializer(mapper);
+            AppCachingProperties properties,
+            ObjectMapper objectMapper) {
 
         RedisCacheConfiguration baseConfiguration = RedisCacheConfiguration.defaultCacheConfig()
-                .disableCachingNullValues()
+                .disableCachingNullValues();
+
+        Jackson2JsonRedisSerializer<UrlAnalyticsResponse> analyticsSerializer =
+                new Jackson2JsonRedisSerializer<>(UrlAnalyticsResponse.class);
+        analyticsSerializer.setObjectMapper(objectMapper);
+
+        Jackson2JsonRedisSerializer<UrlLookupService.UrlLookup> urlLookupSerializer =
+                new Jackson2JsonRedisSerializer<>(UrlLookupService.UrlLookup.class);
+        urlLookupSerializer.setObjectMapper(objectMapper);
+
+        RedisCacheConfiguration analyticsConfiguration = baseConfiguration
+                .entryTtl(ttl(properties.analyticsTtlSeconds()))
                 .serializeValuesWith(
-                        RedisSerializationContext.SerializationPair.fromSerializer(serializer));
+                        RedisSerializationContext.SerializationPair.fromSerializer(analyticsSerializer));
+
+        RedisCacheConfiguration urlsConfiguration = baseConfiguration
+                .entryTtl(ttl(properties.urlLookupTtlSeconds()))
+                .serializeValuesWith(
+                        RedisSerializationContext.SerializationPair.fromSerializer(urlLookupSerializer));
 
         return RedisCacheManager.builder(connectionFactory)
-                .cacheDefaults(baseConfiguration.entryTtl(ttl(properties.analyticsTtlSeconds())))
+                .cacheDefaults(analyticsConfiguration)
                 .withInitialCacheConfigurations(Map.of(
-                        "analytics", baseConfiguration.entryTtl(ttl(properties.analyticsTtlSeconds())),
-                        "urls", baseConfiguration.entryTtl(ttl(properties.urlLookupTtlSeconds()))
+                        "analytics", analyticsConfiguration,
+                        "urls", urlsConfiguration
                 ))
                 .build();
     }
 
+    @Bean
+    public ApplicationRunner clearCachesOnStartup(
+            CacheManager cacheManager,
+            AppCachingProperties properties) {
+        return arguments -> {
+            if (!properties.clearOnStartup()) {
+                return;
+            }
+
+            clearCache(cacheManager, "analytics");
+            clearCache(cacheManager, "urls");
+        };
+    }
+
     private Duration ttl(long seconds) {
         return Duration.ofSeconds(Math.max(seconds, 1));
+    }
+
+    private void clearCache(CacheManager cacheManager, String cacheName) {
+        Cache cache = cacheManager.getCache(cacheName);
+        if (cache == null) {
+            log.warn("Cache '{}' is not configured; skipping startup clear.", cacheName);
+            return;
+        }
+        cache.clear();
+        log.info("Cleared '{}' cache on startup.", cacheName);
     }
 }

@@ -65,6 +65,7 @@ app:
   cache:
     analytics-ttl-seconds: ${CACHE_ANALYTICS_TTL_SECONDS:30}
     url-lookup-ttl-seconds: ${CACHE_URL_LOOKUP_TTL_SECONDS:60}
+    clear-on-startup: ${CACHE_CLEAR_ON_STARTUP:true}
   rate-limit:
     enabled: ${RATE_LIMIT_ENABLED:true}
     requests-per-window: ${RATE_LIMIT_REQUESTS_PER_WINDOW:120}

@@ -225,10 +225,24 @@ class DefaultUrlServiceTest {
     void delete_shouldDeactivateActiveMapping() {
         // Arrange
         UrlMapping mapping = UrlMapping.create("del00001", "https://example.com", null);
-        when(repository.findByShortCodeAndActiveTrue("del00001")).thenReturn(Optional.of(mapping));
+        when(repository.findByShortCode("del00001")).thenReturn(Optional.of(mapping));
 
         // Act
         service.delete("del00001");
+
+        // Assert
+        assertFalse(mapping.isActive());
+    }
+
+    @Test
+    void delete_shouldBeIdempotentForAlreadyInactiveMapping() {
+        // Arrange
+        UrlMapping mapping = UrlMapping.create("del00002", "https://example.com", null);
+        mapping.deactivate();
+        when(repository.findByShortCode("del00002")).thenReturn(Optional.of(mapping));
+
+        // Act
+        service.delete("del00002");
 
         // Assert
         assertFalse(mapping.isActive());
